@@ -10,16 +10,16 @@
 */
 #include <Stepper.h>
 #include <Servo.h>
+#include "camera.h"
 #include "motor_control.h"
 
 // Global variables for the stepper motor homing function (see below)
 
-int main() {
-  init();
-
+void setup() {
   // Initialize communication interfaces
   Serial.begin(115200);  // USB serial for debugging
 
+  setupCamera();
   setupRobotActions();
 
   rotateHandServo(90);
@@ -29,8 +29,8 @@ int main() {
   stepperMotorAngle(90);
   delay(1000);
   returnStepperMotorToOriginalPosition();
+}
 
-  while (true) {
-    delay(1000);
-  }
+void loop() {
+  delay(1000);
 }

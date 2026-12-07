@@ -78,22 +78,27 @@ int pointToTag(int tag_id) {
   while ((millis() - start_time) < 20000) {
     x = getObjCenterX(tag_id);
 
-    float xDiffToCenter = (cameraResHoriz / 2) - x;
-    float heading = degreePerPixel * xDiffToCenter;
-
     if (x == -1) {
       rotateCCW(30);
       delay(100);
-      } else if (x == -2) {  // HuskyLens error
+    } else if (x == -2) {
       return -2;
-    } else if (x >= 0) { 
+    } else if (x >= 0) {
       delay(1000);
       x = getObjCenterX(tag_id);
-      float xDiffToCenter = (cameraResHoriz / 2) - x;
-      float heading = degreePerPixel * xDiffToCenter;
+
+      if (x == -2) {
+        return -2;
+      }
+      if (x == -1) {
+        continue;
+      }
+
+      float xDiffToCenter = (cameraResHoriz / 2.0f) - x;
+      int heading = (int)(degreePerPixel * xDiffToCenter);
       rotateCCW(heading);
       return 1;
-    } 
+    }
   }
   return -1;  // Timeout
 }
