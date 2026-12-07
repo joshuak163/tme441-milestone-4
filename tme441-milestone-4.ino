@@ -13,7 +13,6 @@
 #include "motor_control.h"
 
 // Global variables for the stepper motor homing function (see below)
-volatile bool swPressed = false;  // Flag to indicate if the limit switch is pressed
 
 int main() {
   init();
