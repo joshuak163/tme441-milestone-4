@@ -24,14 +24,72 @@ void setup() {
   returnStepperMotorToOriginalPosition();
   // DO NOT TOUCH!!!!!! above
 
-  //GO BACK TO ZEROS
-  delay(1000);
-  setupRobotActions();
-  delay(1500);
-  returnStepperMotorToOriginalPosition();
+  // //GO BACK TO ZEROS
+  // delay(1000);
+  // setupRobotActions();
+  // delay(1500);
+  // returnStepperMotorToOriginalPosition();
 }
 
 void loop() {
-  delay(1000);
+  static bool missionComplete = false;
+  if (missionComplete) {
+    delay(1000);
+    return;
+  }
 
+  const float originX = robot_pose.x;
+  const float originY = robot_pose.y;
+  int targetTag = -1;
+
+  while (targetTag == -1) {
+    bool cameraResponded = false;
+
+    for (int tagId = 4; tagId <= 12; ++tagId) {
+      int xCenter = getObjCenterX(tagId);
+      if (xCenter >= 0) {
+        targetTag = tagId;
+        break;
+      }
+      if (xCenter == -1) {
+        cameraResponded = true;
+      }
+    }
+
+    if (targetTag == -1) {
+      if (!cameraResponded) {
+        Serial.println("Camera communication error while scanning for tags.");
+        break;
+      }
+      rotateCCW(30);
+    }
+  }
+
+  if (targetTag != -1) {
+    // driveToTag uses rangeAndHeadingToTag to align before approaching.
+    driveToTag(targetTag);
+  }
+
+  const float dx = originX - robot_pose.x;
+  const float dy = originY - robot_pose.y;
+  const float distanceToOrigin = sqrt(dx * dx + dy * dy);
+
+  if (distanceToOrigin > 0.5f) {
+    const float radiansToDegrees = 180.0f / 3.14159265f;
+    const float targetHeading = atan2(dy, dx) * radiansToDegrees;
+    float headingChange = targetHeading - robot_pose.theta * radiansToDegrees;
+
+    while (headingChange > 180.0f) {
+      headingChange -= 360.0f;
+    }
+    while (headingChange < -180.0f) {
+      headingChange += 360.0f;
+    }
+
+    rotateCCW((int)round(headingChange));
+    driveDistance((int)round(distanceToOrigin));
+  }
+
+  missionComplete = true;
+  delay(1000);
 }
