@@ -1,15 +1,10 @@
-static const long STEPPER_STEPS_PER_REVOLUTION = 2048L;
-static const int ULTRASONIC_TRIG_PIN = 51;
-static const int ULTRASONIC_ECHO_PIN = 53;
-static long stepperPositionSteps = 0;
-
 Stepper stm(2048, 31, 33, 30, 32);
 Servo rotateHandServoMotor;
 Servo clawHandServoMotor;
 
 void setupRobotActions() {
   initMotors();
-  stepperMotorAngle(-45);
+  stepperMotorAngle(-60);
   delay(1000);
   rotateHandServoMotor.attach(2, 500, 2500);
   clawHandServoMotor.attach(3, 500, 2500);

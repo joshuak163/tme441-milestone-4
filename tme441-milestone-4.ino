@@ -8,15 +8,48 @@
 *  @author Matthew Ford
 *  @version 2026
 */
+
+struct TagPose {
+  int status;   // 1 if found, 0 if not found, -1 if error
+  int range;    // [cm] Range to tag
+  int xCenter;  // Horizontal center of tag
+  int heading;  // [deg] Heading relative to camera
+};
+
+static const long STEPPER_STEPS_PER_REVOLUTION = 2048L;
+static const int ULTRASONIC_TRIG_PIN = 51;
+static const int ULTRASONIC_ECHO_PIN = 53;
+static long stepperPositionSteps = 0;
+
 #include <Stepper.h>
 #include <Servo.h>
 #include "motor_control.h"
 #include "HUSKYLENS.h"
 
+
+bool insideArena(float x, float y) {
+  return (x >= -5 && x <= 155 &&
+          y >= -5 && y <= 155);
+}
+
+HUSKYLENS cam;
+int cameraResHoriz = 320;
+float degreePerPixel = 0.155;
+
 void setup() {
   // Initialize communication interfaces
   Serial.begin(9600);  // USB serial for debugging
   Serial3.begin(9600);  // HuskyLens
+  while (!cam.begin(Serial3)) {
+    Serial.println(F("Begin failed!"));
+    Serial.println(F("Check HuskyLens protocol: Serial 9600"));
+    Serial.println(F("Check camera connections."));
+    delay(100);
+  }
+  Serial.println("HuskyLens Connected!");
+  cam.writeAlgorithm(ALGORITHM_TAG_RECOGNITION);
+  delay(1000);
+  initMotors();
   // stepperMotorAngle(10); //lift / negative is ccw
   delay(1000);
   setupRobotActions();
@@ -31,65 +64,89 @@ void setup() {
   // returnStepperMotorToOriginalPosition();
 }
 
+
+
 void loop() {
+
   static bool missionComplete = false;
+
   if (missionComplete) {
     delay(1000);
     return;
   }
 
-  const float originX = robot_pose.x;
-  const float originY = robot_pose.y;
   int targetTag = -1;
 
+  // Find any AprilTag between IDs 4 and 12
   while (targetTag == -1) {
-    bool cameraResponded = false;
 
-    for (int tagId = 4; tagId <= 12; ++tagId) {
-      int xCenter = getObjCenterX(tagId);
-      if (xCenter >= 0) {
+    for (int tagId = 4; tagId <= 12; tagId++) {
+
+      int x = getObjCenterX(tagId);
+
+      if (x >= 0) {
         targetTag = tagId;
+
+        Serial.print("Found AprilTag: ");
+        Serial.println(targetTag);
+
         break;
-      }
-      if (xCenter == -1) {
-        cameraResponded = true;
       }
     }
 
+    // Rotate and continue searching
     if (targetTag == -1) {
-      if (!cameraResponded) {
-        Serial.println("Camera communication error while scanning for tags.");
-        break;
-      }
-      rotateCCW(30);
+      rotateCCW(15);
+      delay(100);
     }
   }
 
-  if (targetTag != -1) {
-    // driveToTag uses rangeAndHeadingToTag to align before approaching.
-    driveToTag(targetTag);
+  // Approach the AprilTag and stop 15 cm away
+  int result = driveToTag(targetTag);
+
+  if (result == 1) {
+
+    Serial.println("TARGET REACHED!");
+    Serial.println("Starting robot arm sequence...");
+
+    // ROBOT ARM SEQUENCE
+
+    rotateCCW(10);
+    driveDistance(5);
+    delay(1000);
+
+    //stepperMotorAngle(30); // Descend
+    //delay(1000);
+
+    clawHandServo(130); // Close claw
+    delay(1000);
+
+    stepperMotorAngle(-90); // Lift
+    delay(1000);
+
+    rotateHandServo(0); // Rotate arm
+
+    // Return to starting position
+    Serial.println("Returning to origin...");
+    returnToOrigin();
+
+    stepperMotorAngle(30); // Descend
+    delay(1000);
+
+    clawHandServo(180); // Open claw
+    delay(1000);
+
+    driveDistance(-10); // Back out
+    delay(1000);
+
+    Serial.println("MISSION COMPLETE!");
+    setupRobotActions(); //Resets back to zero
+    returnStepperMotorToOriginalPosition(); //Also reset
+  }
+  else {
+    Serial.println("Navigation failed. Robot halted.");
   }
 
-  const float dx = originX - robot_pose.x;
-  const float dy = originY - robot_pose.y;
-  const float distanceToOrigin = sqrt(dx * dx + dy * dy);
-
-  if (distanceToOrigin > 0.5f) {
-    const float radiansToDegrees = 180.0f / 3.14159265f;
-    const float targetHeading = atan2(dy, dx) * radiansToDegrees;
-    float headingChange = targetHeading - robot_pose.theta * radiansToDegrees;
-
-    while (headingChange > 180.0f) {
-      headingChange -= 360.0f;
-    }
-    while (headingChange < -180.0f) {
-      headingChange += 360.0f;
-    }
-
-    rotateCCW((int)round(headingChange));
-    driveDistance((int)round(distanceToOrigin));
-  }
-
+  stopMotors();
   missionComplete = true;
-  delay(1000);
 }

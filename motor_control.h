@@ -178,7 +178,7 @@ void updatePID(long speed_l, long speed_r, bool report) {
     robot_pose.y += delta_s * sin(robot_pose.theta + half_delta_theta);
 
     // Update heading based on total encoder difference to minimize drift
-    robot_pose.theta = (enc_r.read() - enc_l.read()) / TICKS_PER_CM / TRACK_WIDTH;
+    robot_pose.theta += 2.0 * half_delta_theta;
 
     // Update total distance traveled
     robot_pose.s += delta_s;

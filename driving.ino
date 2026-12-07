@@ -43,6 +43,16 @@ int getSpeed(long progress, long remaining) {
 
 // Drive forward or backward a specified distance in cm
 bool driveDistance(int length) {
+
+float radians = robot_pose.theta;
+
+float targetX = robot_pose.x + length * cos(radians);
+float targetY = robot_pose.y + length * sin(radians);
+
+if (!insideArena(targetX, targetY)) {
+  Serial.println("ARENA BOUNDARY: Movement blocked!");
+  return false;
+}
   resetPID();
   int dir = (length >= 0) ? 1 : -1;
   long target = abs(length) * ticksPerUnitLength;
@@ -124,4 +134,36 @@ void rotateCCW(int angle) {
 
   motorHalt(LMOTOR);
   motorHalt(RMOTOR);
+}
+
+
+void returnToOrigin() {
+
+  float dx = -robot_pose.x;
+  float dy = -robot_pose.y;
+
+  float distance = sqrt(dx * dx + dy * dy);
+
+  if (distance < 1.0) {
+    return;
+  }
+
+  float targetHeading = atan2(dy, dx);
+  float headingDifference = targetHeading - robot_pose.theta;
+
+  while (headingDifference > PI) {
+    headingDifference -= 2 * PI;
+  }
+
+  while (headingDifference < -PI) {
+    headingDifference += 2 * PI;
+  }
+
+  int angle = round(headingDifference * 180.0 / PI);
+
+  rotateCCW(angle);
+
+  driveDistance(round(distance));
+
+  Serial.println("Returned to origin.");
 }
