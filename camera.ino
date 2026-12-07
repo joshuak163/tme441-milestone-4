@@ -6,7 +6,22 @@
 
 #include <Wire.h>
 #include "HUSKYLENS.h"
-#include "camera.h"
+
+struct TagPose {
+  int status;   // 1 if found, 0 if not found, -1 if camera communication fails
+  int range;    // [cm] Range to tag
+  int xCenter;  // Horizontal center of tag
+  int heading;  // [deg] Heading to tag relative to camera
+};
+
+extern const int cameraResHoriz;
+extern const float degreePerPixel;
+
+void setupCamera();
+TagPose rangeAndHeadingToTag(int tag_id);
+int getObjCenterX(int obj_id);
+TagPose rangeAndXCenter(int obj_id);
+int rangeToTag(int tag_id);
 
 HUSKYLENS cam;
 

@@ -9,8 +9,12 @@ Servo clawHandServoMotor;
 
 void setupRobotActions() {
   initMotors();
+  stepperMotorAngle(-45);
+  delay(1000);
   rotateHandServoMotor.attach(2, 500, 2500);
   clawHandServoMotor.attach(3, 500, 2500);
+  rotateHandServoMotor.write(180);
+  clawHandServoMotor.write(180);
 
   pinMode(ULTRASONIC_TRIG_PIN, OUTPUT);
   pinMode(ULTRASONIC_ECHO_PIN, INPUT);

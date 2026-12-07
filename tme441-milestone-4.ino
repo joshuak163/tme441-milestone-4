@@ -10,27 +10,28 @@
 */
 #include <Stepper.h>
 #include <Servo.h>
-#include "camera.h"
 #include "motor_control.h"
-
-// Global variables for the stepper motor homing function (see below)
+#include "HUSKYLENS.h"
 
 void setup() {
   // Initialize communication interfaces
-  Serial.begin(115200);  // USB serial for debugging
-
-  setupCamera();
+  Serial.begin(9600);  // USB serial for debugging
+  Serial3.begin(9600);  // HuskyLens
+  // stepperMotorAngle(10); //lift / negative is ccw
+  delay(1000);
   setupRobotActions();
-
-  rotateHandServo(90);
-  clawHandServo(90);
   delay(1000);
+  returnStepperMotorToOriginalPosition();
+  // DO NOT TOUCH!!!!!! above
 
-  stepperMotorAngle(90);
+  //GO BACK TO ZEROS
   delay(1000);
+  setupRobotActions();
+  delay(1500);
   returnStepperMotorToOriginalPosition();
 }
 
 void loop() {
   delay(1000);
+
 }
