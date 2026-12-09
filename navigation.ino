@@ -14,58 +14,71 @@
   *    -2 = Other error, or lost connection with HuskyLens
   */
 
+
 int driveToTag(int tag_id) {
 
   Serial.println("Acquiring AprilTag data...");
 
-  // Capture tag information ONCE
-  TagPose tag = rangeAndXCenter(tag_id);
+  TagPose tag;
 
-  if (tag.status == -1) {
-    Serial.println("Camera communication error!");
-    stopMotors();
-    return -2;
+  // Keep correcting heading until tag is centered
+  for (int i = 0; i < 5; i++) {
+
+    tag = rangeAndXCenter(tag_id);
+
+    if (tag.status == -1) {
+      Serial.println("Camera communication error!");
+      stopMotors();
+      return -2;
+    }
+
+    if (tag.status != 1 || tag.range <= 0) {
+      Serial.println("Tag not detected!");
+      stopMotors();
+      return -1;
+    }
+
+    float xDiff = (cameraResHoriz / 2.0) - tag.xCenter;
+    float heading = degreePerPixel * xDiff;
+
+    Serial.print("Tag center: ");
+    Serial.println(tag.xCenter);
+
+    Serial.print("Heading correction: ");
+    Serial.println(heading);
+
+    // Tag is centered
+    if (abs(heading) <= 2) {
+      break;
+    }
+
+    // Rotate toward tag
+    rotateCCW(round(heading));
+    delay(300);
   }
 
+  // Read tag position again for updated distance
+  tag = rangeAndXCenter(tag_id);
+
   if (tag.status != 1 || tag.range <= 0) {
-    Serial.println("Tag not detected or invalid range!");
     stopMotors();
     return -1;
   }
 
-  // Save measured distance and heading
-  int range = tag.range;
+  Serial.print("Final range: ");
+  Serial.println(tag.range);
 
-  float xDiff = (cameraResHoriz / 2.0) - tag.xCenter;
-  float heading = degreePerPixel * xDiff;
-
-  Serial.print("Measured range: ");
-  Serial.print(range);
-  Serial.println(" cm");
-
-  Serial.print("Calculated heading: ");
-  Serial.print(heading);
-  Serial.println(" degrees");
-
-  // Rotate toward the tag
-  if (abs(heading) > 2) {
-    rotateCCW((int)round(heading));
-  }
-
-  // Calculate distance to travel
-  int travelDistance = range - 20;
+  int travelDistance = tag.range - 20;
 
   if (travelDistance <= 0) {
-    Serial.println("Already within 15 cm of tag!");
+    Serial.println("Already close enough!");
     stopMotors();
     return 1;
   }
 
   Serial.print("Driving forward: ");
-  Serial.print(travelDistance);
-  Serial.println(" cm");
+  Serial.println(travelDistance);
 
-  // Approach using original measured distance
   bool reachedTarget = driveDistance(travelDistance);
 
   stopMotors();
@@ -78,6 +91,7 @@ int driveToTag(int tag_id) {
   Serial.println("Approach failed!");
   return -2;
 }
+
 
 /* Rotate robot to point to the specified April tag
   *

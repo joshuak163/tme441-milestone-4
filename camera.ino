@@ -107,7 +107,7 @@ int rangeToTag(int tag_id) {
   while (cam.available()) {
     result = cam.read();  // Check next available block
     if (result.ID == tag_id) {
-      return 3489 / result.height - 3;  // Based on experimental data
+      return 1800.0  / result.height - 3;  // Based on experimental data
     }
   }
 

@@ -4,12 +4,13 @@ Servo clawHandServoMotor;
 
 void setupRobotActions() {
   initMotors();
-  stepperMotorAngle(-60);
+  stepperMotorAngle(-40); //go up
   delay(1000);
   rotateHandServoMotor.attach(2, 500, 2500);
   clawHandServoMotor.attach(3, 500, 2500);
   rotateHandServoMotor.write(180);
   clawHandServoMotor.write(180);
+  stepperMotorAngle(20);
 
   pinMode(ULTRASONIC_TRIG_PIN, OUTPUT);
   pinMode(ULTRASONIC_ECHO_PIN, INPUT);
@@ -42,6 +43,10 @@ bool stepperMotorAngle(int angle) {
     return false;
   }
 
+  if (angle > 0) {
+    angle /= 2;
+  }
+
   stm.setSpeed(10);
   int steps = (int)((long)angle * STEPPER_STEPS_PER_REVOLUTION / 360L);
   stm.step(steps);
@@ -50,20 +55,183 @@ bool stepperMotorAngle(int angle) {
 }
 
 void returnStepperMotorToOriginalPosition() {
-  stm.setSpeed(10);
-  long stepsRemaining = -stepperPositionSteps;
-  while (stepsRemaining != 0) {
-    int stepChunk;
-    if (stepsRemaining > 32767L) {
-      stepChunk = 32767;
-    } else if (stepsRemaining < -32767L) {
-      stepChunk = -32767;
-    } else {
-      stepChunk = (int)stepsRemaining;
-    }
 
-    stm.step(stepChunk);
-    stepsRemaining -= stepChunk;
-  }
+  int angleToReturn = -(stepperPositionSteps * 360L / STEPPER_STEPS_PER_REVOLUTION);
+
+  stepperMotorAngle(2*angleToReturn);
+
   stepperPositionSteps = 0;
 }
+
+void pickupBox(){
+  rotateCCW(15);
+  driveDistance(10);
+  delay(1000);
+  clawHandServo(130); // Close claw
+  delay(1000);
+  stepperMotorAngle(-60); // Lift
+  delay(1000);
+}
+
+void rotateAndDropBox(){
+  rotateHandServo(0); // Rotate arm
+  delay(1000);
+  // driveToBoundary();
+  stepperMotorAngle(60); // Descend
+  delay(1000);
+  clawHandServo(180); // Open claw
+  delay(1000);
+  driveDistance(-10); // Back out
+  delay(1000);
+}
+
+void zeroServos(){
+  stepperMotorAngle(-60); // Ascend
+  delay(1000);
+  rotateHandServoMotor.write(180);
+  clawHandServoMotor.write(180);
+  stepperMotorAngle(120); // Descend
+}
+
+
+void checkStepperSerial() {
+
+  if (Serial.available()) {
+
+    char command = Serial.read();
+
+    if (command == 'U' || command == 'u') {
+
+      Serial.println("Moving UP...");
+      stm.setSpeed(10);
+      stm.step(-(512 / 8));
+      stepperPositionSteps += 512 / 8;
+      Serial.println("Movement complete!");
+
+    }
+
+    else if (command == 'D' || command == 'd') {
+
+      Serial.println("Moving DOWN...");
+      stm.setSpeed(10);
+      stm.step((512 / 8));
+      stepperPositionSteps -= 512 / 8;
+      Serial.println("Movement complete!");
+
+    }
+  }
+}
+
+
+void driveToBoundary() {
+
+  float x = robot_pose.x;
+  float y = robot_pose.y;
+
+  float distances[4] = {
+    x + 5,       // Left boundary
+    155 - x,     // Right boundary
+    y + 5,       // Bottom boundary
+    155 - y      // Top boundary
+  };
+
+  int closestBoundary = 0;
+
+  for (int i = 1; i < 4; i++) {
+    if (distances[i] < distances[closestBoundary]) {
+      closestBoundary = i;
+    }
+  }
+
+  float targetHeading;
+
+  switch (closestBoundary) {
+
+    case 0: targetHeading = PI;          break; // Left
+    case 1: targetHeading = 0;           break; // Right
+    case 2: targetHeading = -PI / 2.0;   break; // Bottom
+    case 3: targetHeading = PI / 2.0;    break; // Top
+
+  }
+
+  float headingDifference = targetHeading - robot_pose.theta;
+
+  while (headingDifference > PI)
+    headingDifference -= 2 * PI;
+
+  while (headingDifference < -PI)
+    headingDifference += 2 * PI;
+
+  rotateCCW(round(headingDifference * 180.0 / PI));
+
+  int distance = round(distances[closestBoundary]);
+
+  Serial.print("Driving to boundary. Distance: ");
+  Serial.println(distance);
+
+  driveDistance(distance);
+
+  stopMotors();
+}
+
+
+bool coordinateGo(float targetX, float targetY) {
+
+  // Make sure the destination is inside the permitted arena
+  if (!insideArena(targetX, targetY)) {
+    Serial.println("Destination is outside the arena!");
+    return false;
+  }
+
+  // Calculate distance and heading to destination
+  float dx = targetX - robot_pose.x;
+  float dy = targetY - robot_pose.y;
+
+  float distance = sqrt(dx * dx + dy * dy);
+  float targetHeading = atan2(dy, dx);
+
+  // Calculate required rotation
+  float headingDifference = targetHeading - robot_pose.theta;
+
+  // Normalize angle to -180 to +180 degrees
+  while (headingDifference > PI) {
+    headingDifference -= 2 * PI;
+  }
+
+  while (headingDifference < -PI) {
+    headingDifference += 2 * PI;
+  }
+
+  int turnAngle = round(headingDifference * 180.0 / PI);
+  int driveDistanceCM = round(distance);
+
+  Serial.print("Navigating to X: ");
+  Serial.print(targetX);
+  Serial.print(" Y: ");
+  Serial.println(targetY);
+
+  Serial.print("Turning: ");
+  Serial.print(turnAngle);
+  Serial.println(" degrees");
+
+  if (turnAngle != 0) {
+    rotateCCW(turnAngle);
+  }
+
+  Serial.print("Driving: ");
+  Serial.print(driveDistanceCM);
+  Serial.println(" cm");
+
+  bool success = driveDistance(driveDistanceCM);
+
+  stopMotors();
+
+  if (success) {
+    Serial.println("Coordinate reached!");
+  } else {
+    Serial.println("Failed to reach coordinate.");
+  }
+
+  return success;
+}
+
