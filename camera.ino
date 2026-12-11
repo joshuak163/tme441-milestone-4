@@ -57,17 +57,18 @@ int getObjCenterX(int obj_id) {
   return -1;  // Object not found
 }
 
+
 TagPose rangeAndXCenter(int obj_id) {
   HUSKYLENSResult result;
   TagPose pose;
 
-  // Default values if object is not found
   pose.status = 0;
   pose.range = -1;
+  pose.xCenter = -1;
   pose.heading = -1;
 
   if (!cam.request()) {
-    pose.status = -1;  // Communication error
+    pose.status = -1;
     return pose;
   }
 
@@ -75,11 +76,19 @@ TagPose rangeAndXCenter(int obj_id) {
     result = cam.read();
 
     if (result.ID == obj_id) {
+
       pose.status = 1;
+      pose.xCenter = result.xCenter;
+
       if (result.height > 0) {
+
+        if (obj_id >= 1 && obj_id <= 3) {
+  pose.range = (int)round(3489.0 / result.height - 3.0);
+}
+else if (obj_id >= 4 && obj_id <= 12) {
   pose.range = (int)round(1800.0 / result.height);
 }
-      pose.xCenter = result.xCenter;  // Temporarily stores X center
+      }
 
       return pose;
     }
@@ -97,19 +106,32 @@ TagPose rangeAndXCenter(int obj_id) {
 *     -2 if other communication error
 */
 
+
 int rangeToTag(int tag_id) {
   HUSKYLENSResult result;
 
   if (!cam.request()) {
-    return -2;  // Communication error
+    return -2;
   }
 
   while (cam.available()) {
-    result = cam.read();  // Check next available block
+    result = cam.read();
+
     if (result.ID == tag_id) {
-      return 1800.0  / result.height - 3;  // Based on experimental data
+
+      if (result.height <= 0) {
+        return -1;
+      }
+
+      if (tag_id >= 1 && tag_id <= 3) {
+        return (int)round(3489.0 / result.height - 3.0);
+      }
+
+      if (tag_id >= 4 && tag_id <= 12) {
+        return (int)round(1800.0 / result.height);
+      }
     }
   }
 
-  return -1;  // Object not found
+  return -1;
 }

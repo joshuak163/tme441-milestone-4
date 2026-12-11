@@ -16,6 +16,7 @@ struct TagPose {
   int heading;  // [deg] Heading relative to camera
 };
 
+static const int STEPPER_ZERO_PIN = 4;
 static const long STEPPER_STEPS_PER_REVOLUTION = 2048L;
 static const int ULTRASONIC_TRIG_PIN = 51;
 static const int ULTRASONIC_ECHO_PIN = 53;
@@ -35,40 +36,53 @@ HUSKYLENS cam;
 int cameraResHoriz = 320;
 float degreePerPixel = 0.155;
 
+
+
 void setup() {
-  // Initialize communication interfaces
-  Serial.begin(9600);   // USB serial for debugging
-  Serial3.begin(9600);  // HuskyLens
+  Serial.begin(9600);
+  Serial3.begin(9600);
+
   while (!cam.begin(Serial3)) {
     Serial.println(F("Begin failed!"));
     Serial.println(F("Check HuskyLens protocol: Serial 9600"));
     Serial.println(F("Check camera connections."));
     delay(100);
   }
+
   Serial.println("HuskyLens Connected!");
   cam.writeAlgorithm(ALGORITHM_TAG_RECOGNITION);
+
   delay(1000);
+
   initMotors();
-  // stepperMotorAngle(10); //lift / negative is ccw
-  delay(1000);
   setupRobotActions();
+
+  // Home the arm using the physical switch
+  if (!homeStepper()) {
+    Serial.println("STEPPER ERROR!");
+    while (true) {
+      stopMotors();
+      delay(1000);
+    }
+  }
+
+  // Raise arm for camera navigation
+  stepperMotorAngle(-60);
   delay(1000);
-  returnStepperMotorToOriginalPosition();
-  // DO NOT TOUCH!!!!!! above
 
-  // //GO BACK TO ZEROS
-  // delay(1000);
-  // setupRobotActions();
-  // delay(1500);
-  // returnStepperMotorToOriginalPosition();
+  // Localize robot using navigation tags 1-3
+  while (!localizeRobot()) {
+    Serial.println("Localization failed. Trying again...");
+    stopMotors();
+    delay(1500);
+  }
+
+  Serial.println("Robot localized and ready!");
 }
-
 
 
 void loop() {
   static bool missionComplete = false;
-
-  // Remember which boxes have already been delivered
   static bool deliveredTags[13] = {false};
 
   if (missionComplete) {
@@ -79,7 +93,7 @@ void loop() {
   int bestTag = -1;
   int bestHeight = 0;
 
-  // Scan in 15-degree increments until an undelivered tag is found
+  // Scan in 15-degree increments
   for (int angle = 0; angle < 360; angle += 15) {
 
     checkStepperSerial();
@@ -94,15 +108,16 @@ void loop() {
     int closestTag = -1;
     int largestHeight = 0;
 
-    // Compare all visible AprilTags at this camera position
+    // Only inspect box tags (IDs 4-12)
     while (cam.available()) {
       HUSKYLENSResult result = cam.read();
 
       if (result.ID >= 4 && result.ID <= 12) {
 
-        // Ignore boxes that have already been delivered
+        // Ignore previously delivered boxes
         if (!deliveredTags[result.ID]) {
 
+          // Largest height means closest box
           if (result.height > largestHeight) {
             largestHeight = result.height;
             closestTag = result.ID;
@@ -111,12 +126,13 @@ void loop() {
       }
     }
 
-    // Found an undelivered box
+    // Stop scanning when an undelivered box is visible
     if (closestTag != -1) {
+
       bestTag = closestTag;
       bestHeight = largestHeight;
 
-      Serial.print("Closest visible box: ");
+      Serial.print("Closest box: ");
       Serial.print(bestTag);
       Serial.print(" Height: ");
       Serial.println(bestHeight);
@@ -124,15 +140,15 @@ void loop() {
       break;
     }
 
-    // No tags found: rotate to the next scanning position
+    // No box visible: rotate to next position
     rotateCCW(15);
     delay(100);
   }
 
-  // No remaining boxes found after a complete scan
+  // No remaining boxes found
   if (bestTag == -1) {
 
-    Serial.println("No more undelivered boxes found.");
+    Serial.println("No more boxes found.");
     Serial.println("Returning to origin.");
 
     stopMotors();
@@ -145,10 +161,9 @@ void loop() {
     return;
   }
 
-  Serial.print("Approaching closest box: ");
+  Serial.print("Approaching box: ");
   Serial.println(bestTag);
 
-  // Approach the selected box
   int navigationResult = driveToTag(bestTag);
 
   if (navigationResult == 1) {
@@ -156,33 +171,32 @@ void loop() {
     Serial.println("BOX REACHED!");
     Serial.println("Starting pickup sequence.");
 
+    // Pick up box and raise arm
     pickupBox();
 
+    // Drive to nearest arena boundary
     driveToBoundary();
 
+    // Deposit box
     rotateAndDropBox();
 
+    // Raise arm and reset servos for next navigation
     zeroServos();
 
-    stepperMotorAngle(40); // offset down
-
-    // Mark the delivered box so it is never selected again
+    // Remember that this box has been delivered
     deliveredTags[bestTag] = true;
 
     Serial.print("Box ");
     Serial.print(bestTag);
-    Serial.println(" successfully delivered.");
+    Serial.println(" delivered successfully.");
 
     Serial.println("Searching for next box.");
 
   } else {
 
-    Serial.println("Navigation failed. Returning to origin.");
+    Serial.println("Navigation failed. Retrying scan.");
 
     stopMotors();
-    returnToOrigin();
-    stopMotors();
-
     delay(1000);
     return;
   }

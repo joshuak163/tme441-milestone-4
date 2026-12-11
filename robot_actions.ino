@@ -1,16 +1,61 @@
 Stepper stm(2048, 31, 33, 30, 32);
+
+bool homeStepper() {
+  pinMode(STEPPER_ZERO_PIN, INPUT_PULLUP);
+
+  stm.setSpeed(10);
+
+  const int STEP_SIZE = 4;
+  const long MAX_HOME_STEPS = STEPPER_STEPS_PER_REVOLUTION;
+
+  long movedSteps = 0;
+
+  // If the switch is already pressed, move UP until it releases
+  while (digitalRead(STEPPER_ZERO_PIN) == LOW &&
+         movedSteps < MAX_HOME_STEPS) {
+
+    stm.step(-STEP_SIZE);
+    stepperPositionSteps -= STEP_SIZE;
+    movedSteps += STEP_SIZE;
+  }
+
+  if (digitalRead(STEPPER_ZERO_PIN) == LOW) {
+    Serial.println("Could not release stepper limit switch!");
+    return false;
+  }
+
+  movedSteps = 0;
+
+  // Move DOWN until the limit switch is pressed
+  while (digitalRead(STEPPER_ZERO_PIN) == HIGH &&
+         movedSteps < MAX_HOME_STEPS) {
+
+    stm.step(STEP_SIZE);
+    stepperPositionSteps += STEP_SIZE;
+    movedSteps += STEP_SIZE;
+  }
+
+  delay(25); // Allow the switch to settle
+
+  if (digitalRead(STEPPER_ZERO_PIN) != LOW) {
+    Serial.println("Stepper failed to find zero!");
+    return false;
+  }
+
+  // The switch now defines the physical zero position
+  stepperPositionSteps = 0;
+
+  Serial.println("Stepper zero established!");
+
+  return true;
+}
+
 Servo rotateHandServoMotor;
 Servo clawHandServoMotor;
 
 void setupRobotActions() {
-  initMotors();
-  stepperMotorAngle(-40); //go up
-  delay(1000);
   rotateHandServoMotor.attach(2, 500, 2500);
   clawHandServoMotor.attach(3, 500, 2500);
-  rotateHandServoMotor.write(180);
-  clawHandServoMotor.write(180);
-  stepperMotorAngle(20);
 
   pinMode(ULTRASONIC_TRIG_PIN, OUTPUT);
   pinMode(ULTRASONIC_ECHO_PIN, INPUT);
@@ -63,13 +108,22 @@ void returnStepperMotorToOriginalPosition() {
   stepperPositionSteps = 0;
 }
 
-void pickupBox(){
+
+void pickupBox() {
+
   rotateCCW(15);
   driveDistance(10);
+
+  // Lower arm to pickup height
+  stepperMotorAngle(60);
   delay(1000);
-  clawHandServo(130); // Close claw
+
+  // Grab box
+  clawHandServo(130);
   delay(1000);
-  stepperMotorAngle(-60); // Lift
+
+  // Raise arm with box so it does not obstruct the camera
+  stepperMotorAngle(-60);
   delay(1000);
 }
 
@@ -85,12 +139,18 @@ void rotateAndDropBox(){
   delay(1000);
 }
 
-void zeroServos(){
-  stepperMotorAngle(-60); // Ascend
+
+void zeroServos() {
+
+  // Raise arm for the next navigation scan
+  stepperMotorAngle(-60);
   delay(1000);
+
+  // Reset servo positions
   rotateHandServoMotor.write(180);
   clawHandServoMotor.write(180);
-  stepperMotorAngle(120); // Descend
+
+  delay(500);
 }
 
 
@@ -235,3 +295,63 @@ bool coordinateGo(float targetX, float targetY) {
   return success;
 }
 
+
+bool homeStepper() {
+
+  pinMode(STEPPER_ZERO_PIN, INPUT_PULLUP);
+
+  stm.setSpeed(10);
+
+  // STEP 1: Raise the arm
+  const long liftSteps =
+      (40L * STEPPER_STEPS_PER_REVOLUTION) / 360L;
+
+  Serial.println("Raising arm...");
+  stm.step(-liftSteps);
+  stepperPositionSteps -= liftSteps;
+
+  delay(500);
+
+  // STEP 2: Actuate the servos
+  Serial.println("Initializing servos...");
+
+  rotateHandServoMotor.write(180);
+  clawHandServoMotor.write(180);
+
+  delay(1000);
+
+  // STEP 3: Lower arm until the limit switch is pressed
+  Serial.println("Finding stepper zero...");
+
+  const long MAX_DOWN_STEPS = 1024;
+  long movedSteps = 0;
+
+  while (movedSteps < MAX_DOWN_STEPS) {
+
+    // Switch is connected to GND when pressed
+    if (digitalRead(STEPPER_ZERO_PIN) == LOW) {
+      delay(10);
+
+      if (digitalRead(STEPPER_ZERO_PIN) == LOW) {
+        break;
+      }
+    }
+
+    stm.step(2);
+    stepperPositionSteps += 2;
+    movedSteps += 2;
+  }
+
+  // Verify that the switch was actually reached
+  if (digitalRead(STEPPER_ZERO_PIN) != LOW) {
+    Serial.println("Homing failed: limit switch not reached!");
+    return false;
+  }
+
+  // Establish physical zero
+  stepperPositionSteps = 0;
+
+  Serial.println("STEPPER ZERO ESTABLISHED!");
+
+  return true;
+}
