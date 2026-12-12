@@ -42,20 +42,24 @@ int getSpeed(long progress, long remaining) {
 
 
 // Drive forward or backward a specified distance in cm
-bool driveDistance(int length) {
 
-float radians = robot_pose.theta;
+bool driveDistance(float length) {
 
-float targetX = robot_pose.x + length * cos(radians);
-float targetY = robot_pose.y + length * sin(radians);
+  float radians = robot_pose.theta;
 
-if (!insideArena(targetX, targetY)) {
-  Serial.println("ARENA BOUNDARY: Movement blocked!");
-  return false;
-}
+  float targetX = robot_pose.x + length * cos(radians);
+  float targetY = robot_pose.y + length * sin(radians);
+
+  if (!insideArena(targetX, targetY)) {
+    Serial.println("ARENA BOUNDARY: Movement blocked!");
+    return false;
+  }
+
   resetPID();
+
   int dir = (length >= 0) ? 1 : -1;
-  long target = abs(length) * ticksPerUnitLength;
+
+  long target = round(fabs(length) * ticksPerUnitLength);
 
   long startL = enc_l.read();
   long startR = enc_r.read();
@@ -92,8 +96,10 @@ if (!insideArena(targetX, targetY)) {
 
   motorHalt(LMOTOR);
   motorHalt(RMOTOR);
+
   return targetReached;
 }
+
 
 
 // Rotate the robot by a specified angle
@@ -136,20 +142,79 @@ void rotateCCW(int angle) {
   motorHalt(RMOTOR);
 }
 
+bool returnToOrigin() {
 
-void returnToOrigin() {
+  Serial.println("Re-localizing using navigation tags 1-3...");
 
-  float dx = -robot_pose.x;
-  float dy = -robot_pose.y;
+  stopMotors();
 
-  float distance = sqrt(dx * dx + dy * dy);
-
-  if (distance < 1.0) {
-    return;
+  // Determine the robot's actual current position and heading
+  if (!localizeRobot()) {
+    Serial.println("Localization failed!");
+    stopMotors();
+    return false;
   }
 
-  float targetHeading = atan2(dy, dx);
-  float headingDifference = targetHeading - robot_pose.theta;
+  Serial.println("Localization successful!");
+
+  Serial.print("Current X: ");
+  Serial.println(robot_pose.x);
+
+  Serial.print("Current Y: ");
+  Serial.println(robot_pose.y);
+
+  // Navigate to the actual arena origin
+  Serial.println("Navigating to (0,0)...");
+
+  bool success = coordinateGo(0.0, 0.0);
+
+  stopMotors();
+
+  if (success) {
+    Serial.println("Successfully reached origin (0,0)!");
+  } else {
+    Serial.println("Failed to reach origin!");
+  }
+
+  return success;
+}
+
+
+bool returnToStart() {
+
+  if (!startPositionSaved) {
+    Serial.println("Starting position not saved!");
+    return false;
+  }
+
+  Serial.println("Re-localizing before returning to start...");
+
+  stopMotors();
+
+  if (!localizeRobot()) {
+    Serial.println("Could not determine current position!");
+    return false;
+  }
+
+  Serial.println("Current position corrected.");
+
+  Serial.print("X: ");
+  Serial.println(robot_pose.x, 2);
+
+  Serial.print("Y: ");
+  Serial.println(robot_pose.y, 2);
+
+  // Navigate to original starting coordinates
+  Serial.println("Returning to saved starting coordinates...");
+
+  if (!coordinateGo(startX, startY)) {
+    Serial.println("Failed to reach starting coordinates!");
+    stopMotors();
+    return false;
+  }
+
+  // Restore original starting heading
+  float headingDifference = startTheta - robot_pose.theta;
 
   while (headingDifference > PI) {
     headingDifference -= 2 * PI;
@@ -159,11 +224,16 @@ void returnToOrigin() {
     headingDifference += 2 * PI;
   }
 
-  int angle = round(headingDifference * 180.0 / PI);
+  int turnAngle = round(headingDifference * 180.0f / PI);
 
-  rotateCCW(angle);
+  if (turnAngle != 0) {
+    rotateCCW(turnAngle);
+  }
 
-  driveDistance(round(distance));
+  stopMotors();
 
-  Serial.println("Returned to origin.");
+  Serial.println("Returned to starting position!");
+
+  return true;
 }
+

@@ -1,86 +1,98 @@
 Stepper stm(2048, 31, 33, 30, 32);
+int rotateServoCurrent = 180;
+int clawServoCurrent = 180;
+
+const int SERVO_STEP_DELAY = 5; // milliseconds per degree
 
 bool homeStepper() {
+
   pinMode(STEPPER_ZERO_PIN, INPUT_PULLUP);
 
-  stm.setSpeed(10);
+  // STEP 1: Raise the arm
+  Serial.println("HOME 1: Raising arm...");
 
-  const int STEP_SIZE = 4;
-  const long MAX_HOME_STEPS = STEPPER_STEPS_PER_REVOLUTION;
+  stepperMotorAngle(-40);
+  delay(500);
 
+  // STEP 2: Reset servos
+  Serial.println("HOME 2: Resetting servos...");
+
+  rotateHandServo(170);
+  clawHandServo(180);
+
+  delay(1000);
+
+  // STEP 3: Descend toward the limit switch
+  Serial.println("HOME 3: Lowering arm...");
+
+  stm.setSpeed(8);
+
+  const long MAX_DOWN_STEPS = 4096;
   long movedSteps = 0;
 
-  // If the switch is already pressed, move UP until it releases
-  while (digitalRead(STEPPER_ZERO_PIN) == LOW &&
-         movedSteps < MAX_HOME_STEPS) {
-
-    stm.step(-STEP_SIZE);
-    stepperPositionSteps -= STEP_SIZE;
-    movedSteps += STEP_SIZE;
-  }
-
-  if (digitalRead(STEPPER_ZERO_PIN) == LOW) {
-    Serial.println("Could not release stepper limit switch!");
-    return false;
-  }
-
-  movedSteps = 0;
-
-  // Move DOWN until the limit switch is pressed
   while (digitalRead(STEPPER_ZERO_PIN) == HIGH &&
-         movedSteps < MAX_HOME_STEPS) {
+         movedSteps < MAX_DOWN_STEPS) {
 
-    stm.step(STEP_SIZE);
-    stepperPositionSteps += STEP_SIZE;
-    movedSteps += STEP_SIZE;
+    stm.step(2);
+
+    stepperPositionSteps += 2;
+    movedSteps += 2;
   }
 
-  delay(25); // Allow the switch to settle
+  delay(30);
 
+  // STEP 4: Verify switch activation
   if (digitalRead(STEPPER_ZERO_PIN) != LOW) {
-    Serial.println("Stepper failed to find zero!");
+    Serial.println("HOME ERROR: Switch was not reached!");
     return false;
   }
 
-  // The switch now defines the physical zero position
+  // Establish physical zero
   stepperPositionSteps = 0;
 
-  Serial.println("Stepper zero established!");
+  Serial.println("HOME 4: LIMIT SWITCH PRESSED!");
+  Serial.println("Arm successfully homed.");
+
+  // Restore normal stepper speed
+  stm.setSpeed(10);
 
   return true;
 }
+
 
 Servo rotateHandServoMotor;
 Servo clawHandServoMotor;
 
 void setupRobotActions() {
   rotateHandServoMotor.attach(2, 500, 2500);
-  clawHandServoMotor.attach(3, 500, 2500);
+clawHandServoMotor.attach(3, 500, 2500);
 
-  pinMode(ULTRASONIC_TRIG_PIN, OUTPUT);
-  pinMode(ULTRASONIC_ECHO_PIN, INPUT);
-  digitalWrite(ULTRASONIC_TRIG_PIN, LOW);
+rotateServoCurrent = 180;
+clawServoCurrent = 180;
 }
 
 bool rotateHandServo(int angle) {
+
   if (angle < 0 || angle > 180) {
-    Serial.println("Rotate hand angle must be between 0 and 180 degrees.");
+    Serial.println("Invalid rotate servo angle.");
     return false;
   }
 
-  rotateHandServoMotor.write(angle);
+  moveServoSlow(rotateHandServoMotor, rotateServoCurrent, angle);
   return true;
 }
 
 bool clawHandServo(int angle) {
+
   if (angle < 0 || angle > 180) {
-    Serial.println("Claw angle must be between 0 and 180 degrees.");
+    Serial.println("Invalid claw servo angle.");
     return false;
   }
 
-  clawHandServoMotor.write(angle);
+  moveServoSlow(clawHandServoMotor, clawServoCurrent, angle);
   return true;
 }
+
 
 bool stepperMotorAngle(int angle) {
   if (angle < -360 || angle > 360) {
@@ -103,7 +115,7 @@ void returnStepperMotorToOriginalPosition() {
 
   int angleToReturn = -(stepperPositionSteps * 360L / STEPPER_STEPS_PER_REVOLUTION);
 
-  stepperMotorAngle(2*angleToReturn);
+  stepperMotorAngle(2 * angleToReturn);
 
   stepperPositionSteps = 0;
 }
@@ -127,16 +139,15 @@ void pickupBox() {
   delay(1000);
 }
 
-void rotateAndDropBox(){
-  rotateHandServo(0); // Rotate arm
+void rotateAndDropBox() {
+  rotateHandServo(0);  // Rotate arm
   delay(1000);
   // driveToBoundary();
-  stepperMotorAngle(60); // Descend
+  stepperMotorAngle(60);  // Descend
   delay(1000);
-  clawHandServo(180); // Open claw
+  clawHandServo(180);  // Open claw
   delay(1000);
-  driveDistance(-10); // Back out
-  delay(1000);
+  driveDistance(-75);
 }
 
 
@@ -177,22 +188,19 @@ void checkStepperSerial() {
       stm.step((512 / 8));
       stepperPositionSteps -= 512 / 8;
       Serial.println("Movement complete!");
-
     }
   }
 }
 
+bool driveToBoundary() {
 
-void driveToBoundary() {
-
-  float x = robot_pose.x;
-  float y = robot_pose.y;
+  Serial.println("Finding nearest boundary...");
 
   float distances[4] = {
-    x + 5,       // Left boundary
-    155 - x,     // Right boundary
-    y + 5,       // Bottom boundary
-    155 - y      // Top boundary
+    robot_pose.x + 5,       // Left
+    155 - robot_pose.x,     // Right
+    robot_pose.y + 5,       // Bottom
+    155 - robot_pose.y      // Top
   };
 
   int closestBoundary = 0;
@@ -206,14 +214,13 @@ void driveToBoundary() {
   float targetHeading;
 
   switch (closestBoundary) {
-
-    case 0: targetHeading = PI;          break; // Left
-    case 1: targetHeading = 0;           break; // Right
-    case 2: targetHeading = -PI / 2.0;   break; // Bottom
-    case 3: targetHeading = PI / 2.0;    break; // Top
-
+    case 0: targetHeading = PI;        break;
+    case 1: targetHeading = 0;          break;
+    case 2: targetHeading = -PI / 2.0; break;
+    case 3: targetHeading = PI / 2.0;  break;
   }
 
+  // Turn toward the selected boundary
   float headingDifference = targetHeading - robot_pose.theta;
 
   while (headingDifference > PI)
@@ -222,38 +229,76 @@ void driveToBoundary() {
   while (headingDifference < -PI)
     headingDifference += 2 * PI;
 
-  rotateCCW(round(headingDifference * 180.0 / PI));
+  int turnAngle = round(headingDifference * 180.0 / PI);
 
-  int distance = round(distances[closestBoundary]);
+  Serial.print("Turning: ");
+  Serial.println(turnAngle);
 
-  Serial.print("Driving to boundary. Distance: ");
+  if (turnAngle != 0) {
+    rotateCCW(turnAngle);
+  }
+
+  // Recalculate distance after turning
+  float distance;
+
+  switch (closestBoundary) {
+    case 0: distance = robot_pose.x + 5;       break;
+    case 1: distance = 155 - robot_pose.x;     break;
+    case 2: distance = robot_pose.y + 5;       break;
+    case 3: distance = 155 - robot_pose.y;     break;
+  }
+
+  Serial.print("Distance to boundary: ");
   Serial.println(distance);
 
-  driveDistance(distance);
+  if (distance <= 0) {
+    Serial.println("Already at boundary.");
+    stopMotors();
+    return true;
+  }
+
+ // Drive almost all the way to the boundary
+ float safeDistance = distance - 0.25;
+
+ Serial.print("Safe driving distance: ");
+ Serial.println(safeDistance);
+
+ bool reached = driveDistance(safeDistance);
 
   stopMotors();
+
+  if (!reached) {
+    Serial.println("Boundary navigation failed!");
+    return false;
+  }
+
+  Serial.println("Boundary destination reached.");
+
+  Serial.print("Final X: ");
+  Serial.println(robot_pose.x);
+
+  Serial.print("Final Y: ");
+  Serial.println(robot_pose.y);
+
+  return true;
 }
 
 
 bool coordinateGo(float targetX, float targetY) {
 
-  // Make sure the destination is inside the permitted arena
   if (!insideArena(targetX, targetY)) {
-    Serial.println("Destination is outside the arena!");
+    Serial.println("Destination outside arena!");
     return false;
   }
 
-  // Calculate distance and heading to destination
   float dx = targetX - robot_pose.x;
   float dy = targetY - robot_pose.y;
 
   float distance = sqrt(dx * dx + dy * dy);
   float targetHeading = atan2(dy, dx);
 
-  // Calculate required rotation
   float headingDifference = targetHeading - robot_pose.theta;
 
-  // Normalize angle to -180 to +180 degrees
   while (headingDifference > PI) {
     headingDifference -= 2 * PI;
   }
@@ -262,96 +307,52 @@ bool coordinateGo(float targetX, float targetY) {
     headingDifference += 2 * PI;
   }
 
-  int turnAngle = round(headingDifference * 180.0 / PI);
-  int driveDistanceCM = round(distance);
+  int turnAngle = round(headingDifference * 180.0f / PI);
 
-  Serial.print("Navigating to X: ");
-  Serial.print(targetX);
-  Serial.print(" Y: ");
+  Serial.print("Destination X: ");
+  Serial.println(targetX);
+
+  Serial.print("Destination Y: ");
   Serial.println(targetY);
 
-  Serial.print("Turning: ");
-  Serial.print(turnAngle);
-  Serial.println(" degrees");
+  Serial.print("Required turn: ");
+  Serial.println(turnAngle);
+
+  Serial.print("Travel distance: ");
+  Serial.println(distance, 2);
 
   if (turnAngle != 0) {
     rotateCCW(turnAngle);
   }
 
-  Serial.print("Driving: ");
-  Serial.print(driveDistanceCM);
-  Serial.println(" cm");
-
-  bool success = driveDistance(driveDistanceCM);
+  // Use the complete floating-point distance
+  bool success = driveDistance(distance);
 
   stopMotors();
 
   if (success) {
-    Serial.println("Coordinate reached!");
+    Serial.println("Coordinate reached.");
   } else {
-    Serial.println("Failed to reach coordinate.");
+    Serial.println("Coordinate navigation failed.");
   }
 
   return success;
 }
 
 
-bool homeStepper() {
+void moveServoSlow(Servo &servo, int &currentAngle, int targetAngle) {
 
-  pinMode(STEPPER_ZERO_PIN, INPUT_PULLUP);
+  targetAngle = constrain(targetAngle, 0, 180);
 
-  stm.setSpeed(10);
+  while (currentAngle != targetAngle) {
 
-  // STEP 1: Raise the arm
-  const long liftSteps =
-      (40L * STEPPER_STEPS_PER_REVOLUTION) / 360L;
-
-  Serial.println("Raising arm...");
-  stm.step(-liftSteps);
-  stepperPositionSteps -= liftSteps;
-
-  delay(500);
-
-  // STEP 2: Actuate the servos
-  Serial.println("Initializing servos...");
-
-  rotateHandServoMotor.write(180);
-  clawHandServoMotor.write(180);
-
-  delay(1000);
-
-  // STEP 3: Lower arm until the limit switch is pressed
-  Serial.println("Finding stepper zero...");
-
-  const long MAX_DOWN_STEPS = 1024;
-  long movedSteps = 0;
-
-  while (movedSteps < MAX_DOWN_STEPS) {
-
-    // Switch is connected to GND when pressed
-    if (digitalRead(STEPPER_ZERO_PIN) == LOW) {
-      delay(10);
-
-      if (digitalRead(STEPPER_ZERO_PIN) == LOW) {
-        break;
-      }
+    if (currentAngle < targetAngle) {
+      currentAngle++;
+    } else {
+      currentAngle--;
     }
 
-    stm.step(2);
-    stepperPositionSteps += 2;
-    movedSteps += 2;
+    servo.write(currentAngle);
+    delay(SERVO_STEP_DELAY);
   }
-
-  // Verify that the switch was actually reached
-  if (digitalRead(STEPPER_ZERO_PIN) != LOW) {
-    Serial.println("Homing failed: limit switch not reached!");
-    return false;
-  }
-
-  // Establish physical zero
-  stepperPositionSteps = 0;
-
-  Serial.println("STEPPER ZERO ESTABLISHED!");
-
-  return true;
 }
