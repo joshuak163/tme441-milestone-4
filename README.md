@@ -40,8 +40,6 @@ It then returns to what it thinks is its starting point. Then, it initializes on
 
 One thing that we struggled with is the zeroing of the servos and arms. Because the stepper motor isn't the strongest and the center of mass changes as it moves and adjusts, it loses track of where it is. Previously, we tried to count all its past movements and then make the necessary changes to return to "zero." However, the mass imbalance causes it to ascend faster and descend slower. Therefore, its true angle is incorrect.
 
-*(Static figure here)*
-
 To fix this, we attached a limit switch onto the claws. The code then lowers the arm until the limit switch is activated. It then raises the arm a little bit, and that becomes its grabbing position. Although an interrupt could be used for this, we decided not to because, when grabbing and releasing boxes, the limit switch can be accidentally triggered. Therefore, the code specifically looks for the limit switch only when it is zeroing. Then, it proceeds with box hunting.
 
 Due to the low torque of the stepper motor, it most often wouldn't have enough strength to trigger the switch. To fix this, we adjusted the rotation to have the left claw lower, and a weight goes on there to keep the inertia clicking the switch. This weight doesn't have any other adverse side effects and doesn't affect the robot.
